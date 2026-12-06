@@ -8,9 +8,48 @@ velocity for baseball. Coaches see the answers on the
 The survey is built entirely from the configuration described here. Adding a sport or a
 metric means editing data files. No screen code changes.
 
-> **Status:** the configuration and its tests exist. The survey screen and saving answers to
-> Firestore are not built yet. The profile's existing Sports dropdown still uses the older
-> `Sports` list in `src/utils/metrics.js`.
+## How the survey works
+
+The survey is the existing **Please enter your details** modal (`DataCollectModal`). It opens
+after signup and from **Profile → Metrics Data → EDIT**.
+
+1. The athlete fills in gender, date of birth, height and weight as before, and picks their
+   sport from the **Sport** dropdown (the enabled sports in `sports/`).
+2. Picking a sport adds a **"<Sport> metrics"** section with one input per metric of **that
+   sport only**. Switching sports swaps the section. Every answer is optional.
+3. **Save** checks the answers. A value that isn't a number or is out of range is highlighted
+   with the allowed range in the athlete's unit, and the modal stays open. Otherwise it saves.
+4. Reopening the modal pre-fills the saved sport and answers, so the athlete can fill in the
+   rest later. Answers given for another sport are kept (not shown, not deleted), and a metric
+   shared by two sports is answered once.
+5. The Profile screen lists the selected sport's saved answers.
+
+**Cancel** closes without saving. **Skip** (shown right after signup) saves the profile fields as
+before and leaves the metrics untouched.
+
+### What gets saved
+
+On `Users/{uid}`, through the existing `startUpdateUserData`:
+
+- `sports`: the selected sport's ID, such as `"basketball"`. Older values from the previous
+  dropdown (`"american football"`, `"table tennis"`) are read as the matching ID and replaced
+  the next time the athlete saves.
+- `athleticMetrics`: a map keyed by metric ID:
+
+  ```js
+  athleticMetrics: {
+    wingspan: {
+      value: 198.12,            // canonical unit (see below)
+      unit: "cm",
+      enteredValue: 78,         // what the athlete typed, shown back in the form
+      enteredUnit: "in",
+      source: "self_reported",
+      updatedAt: "2026-12-05T20:00:00.000Z",
+    },
+  }
+  ```
+
+  Clearing an answer removes its entry. An answer saved again unchanged keeps its `updatedAt`.
 
 ## Where things are
 
@@ -22,8 +61,13 @@ All paths are under `SmartClothingApp/`.
 | `src/constants/athleticProfile/sports/<sport_id>.js` | One file per sport: its ID, label, status and the IDs of the metrics to ask |
 | `src/constants/athleticProfile/sports/index.js` | The list of sport files |
 | `src/constants/athleticProfile/unitTypes.js` | Value types (`length`, `duration`, `speed`, ...) and unit conversions |
-| `src/constants/athleticProfile/index.js` | Lookups the app uses: `listSports`, `getSurveyMetricIds`, `normalizeMetricValue`, ... |
-| `__test__/__unit-test__/__constants-test__/athleticProfile.unit.test.js` | Checks every sport and metric. Run it after any change |
+| `src/constants/athleticProfile/index.js` | Lookups the app uses: `listSports`, `getSurveyMetricIds`, ... |
+| `src/constants/athleticProfile/normalize.js` | `normalizeMetricValue`: converts an answer to the canonical unit and range-checks it |
+| `src/constants/athleticProfile/survey.js` | Survey helpers: `toSportId`, `toFormAnswers`, `applyMetricAnswers`, `describeMetricError`, `formatSavedMetric` |
+| `src/components/DataCollectModal/index.jsx` | The survey modal: profile fields, sport dropdown, Save / Cancel / Skip |
+| `src/components/DataCollectModal/SportMetricsFields.jsx` | The inputs for the selected sport's metrics, built from the config |
+| `__test__/__unit-test__/__constants-test__/athleticProfile.unit.test.js` | Checks every sport and metric, and the helpers. Run it after any change |
+| `__test__/__unit-test__/__components-test__/DataCollectModal.unit.test.js` | The survey: fields per sport, pre-fill, Save, Cancel, Skip |
 
 ## How it fits together
 
@@ -33,9 +77,9 @@ All paths are under `SmartClothingApp/`.
 - **Sports list metric IDs.** There's no position-specific list yet: a sport lists every metric
   for all its positions (a baseball outfielder is still asked for pop time). Every answer is
   optional, so athletes skip what doesn't apply or what they don't know.
-- **Common metrics** (`COMMON_METRICS` in `index.js`) are asked of every athlete. Height,
-  weight, date of birth and gender are not metrics here: the existing profile already
-  collects them.
+- **Common metrics** (`COMMON_METRICS` in `index.js`) would be asked of every athlete. It's
+  empty: the survey asks only the selected sport's metrics. Height, weight, date of birth and
+  gender are not metrics here: the profile fields already collect them.
 - **What the survey asks:** `getSurveyMetricIds(["basketball", "volleyball"])` returns the
   common metrics, then each sport's metrics in order, each once, skipping deprecated ones.
 
@@ -54,6 +98,11 @@ can enter. Answers are saved in the type's canonical unit, so the dashboard neve
 | `count` | count | whole numbers only |
 | `number` | (no unit) | a plain number, such as a test level |
 | `choice` | (no unit) | one of the metric's `options` |
+
+A `duration` can also be typed as a clock time: `m:ss` (`5:30`) or `h:mm:ss` (`1:02:15`), with
+optional decimals on the seconds (`1:58.4`). The chosen unit is ignored then, and the answer is
+saved with `enteredValue: "5:30"` and `enteredUnit: null`. Durations offered in minutes show a
+keyboard with a colon key and a hint saying so.
 
 Each metric's `inputUnits` picks which of those units to offer, and the first one is the
 default (for example `["in", "cm"]` for wingspan). `min` and `max` are always in the canonical
@@ -131,16 +180,14 @@ with coaches before the survey ships.
 
 ## Not decided yet
 
-- **Where answers are saved.** The proposal is one document per metric,
-  `Users/{uid}/athleticMetrics/{metricId}` =
-  `{ value, unit, enteredValue, enteredUnit, source: "self_reported", measuredAt, updatedAt }`,
-  with `value` in the canonical unit. `source` leaves room for coach-verified or
-  sensor-measured values later.
-- **Sports as a list.** `Users/{uid}.sports` is currently one string from the older dropdown
-  (for example `"american football"`). The survey needs a list of sport IDs
-  (`["american_football"]`), plus a migration for existing values.
+- **More than one sport.** An athlete picks one sport, saved as a string in `sports`. Supporting
+  several would mean a list of IDs and asking `getSurveyMetricIds` for all of them (it already
+  accepts a list).
+- **History.** Each metric keeps only its latest answer. Tracking progress over a season would
+  need a history (for example a subcollection of readings).
 - **Sharing with the dashboard.** The dashboard needs the same sport and metric IDs, labels and
-  units to show answers. Its team builder has its own sport list today (Soccer, Basketball,
+  units to show answers. It currently shows `sports` as stored, so it now shows the ID
+  (`american_football`) rather than a label. Its team builder has its own sport list today (Soccer, Basketball,
   Volleyball and "Baseball/Softball" enabled; Track & Field, Water Polo and Tennis locked).
 - **Position-specific metrics.** Sports could later add a `positions` map of extra metrics per
   position. Until then, every metric for a sport is asked.

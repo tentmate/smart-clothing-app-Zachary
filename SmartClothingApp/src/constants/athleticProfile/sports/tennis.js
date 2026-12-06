@@ -4,6 +4,7 @@ export default {
   label: "Tennis",
   status: "enabled",
   metrics: [
+    "dominant_hand",
     "sprint_10m",
     "pro_agility",
     "beep_test_level",

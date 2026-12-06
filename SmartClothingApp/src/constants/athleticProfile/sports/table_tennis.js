@@ -4,6 +4,7 @@ export default {
   label: "Table Tennis",
   status: "enabled",
   metrics: [
+    "dominant_hand",
     "reaction_time",
     "t_test",
     "grip_strength",

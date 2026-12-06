@@ -15,11 +15,28 @@ import {
 import PersonalModal from "../../components/PersonalModal/PersonalModal";
 import { userMetricsDataModalVisible } from "../../actions/appActions";
 import LoadingOverlay from "../../components/UI/LoadingOverlay";
+import {
+  getSport,
+  getSurveyMetricIds,
+  getMetric,
+  toSportId,
+  formatSavedMetric,
+} from "../../constants/athleticProfile";
 
 const ProfileScreen = ({ navigation, route }) => {
-  const { gender, dob, height, weight, sports } = useSelector(
+  const { gender, dob, height, weight, sports, athleticMetrics } = useSelector(
     (state) => state.user.userMetricsData
   );
+  const sport = getSport(toSportId(sports));
+  // The selected sport's answered metrics, in the sport's order.
+  const sportMetricRows = sport
+    ? getSurveyMetricIds([sport.id])
+        .map((metricId) => ({
+          metricId,
+          text: formatSavedMetric(metricId, athleticMetrics && athleticMetrics[metricId]),
+        }))
+        .filter((row) => row.text !== null)
+    : [];
   let dobDate = dob;
 
   const { firstName, lastName } = useSelector((state) => state.user);
@@ -205,7 +222,24 @@ const ProfileScreen = ({ navigation, route }) => {
           <Text variant="titleMedium" style={{ marginTop: 20 }}>
             Sports
           </Text>
-          <Text style={{ fontSize: 18 }}>{sports}</Text>
+          <Text style={{ fontSize: 18 }}>{sport ? sport.label : sports}</Text>
+
+          {sport && (
+            <>
+              <Text variant="titleMedium" style={{ marginTop: 20 }}>
+                {sport.label} metrics
+              </Text>
+              {sportMetricRows.length === 0 ? (
+                <Text style={{ fontSize: 18 }}>None yet. Tap EDIT to add them.</Text>
+              ) : (
+                sportMetricRows.map(({ metricId, text }) => (
+                  <Text key={metricId} style={{ fontSize: 18 }}>
+                    {getMetric(metricId).label}: {text}
+                  </Text>
+                ))
+              )}
+            </>
+          )}
         </View>
       </View>
     </ScrollView>

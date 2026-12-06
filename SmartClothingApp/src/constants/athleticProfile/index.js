@@ -11,9 +11,10 @@ import { UNIT_TYPES, NUMERIC_TYPES } from "./unitTypes";
 
 export { METRICS, METRIC_CATEGORIES, SPORTS, SPORT_LIST, SPORT_STATUSES, UNIT_TYPES, NUMERIC_TYPES };
 
-/** Metrics asked of every athlete, whatever their sports. Height, weight, date of birth and
- *  gender are not here: the existing profile already collects them. */
-export const COMMON_METRICS = ["dominant_hand"];
+/** Metrics asked of every athlete, whatever their sport. Empty for now: the survey asks only
+ *  the selected sport's metrics. Height, weight, date of birth and gender are not metrics:
+ *  the existing profile already collects them. */
+export const COMMON_METRICS = [];
 
 export const getSport = (sportId) => SPORTS[sportId] || null;
 
@@ -43,39 +44,13 @@ export const getCanonicalUnit = (metricId) => {
   return metric ? UNIT_TYPES[metric.type].canonicalUnit : null;
 };
 
-/**
- * Convert an entered value to the metric's canonical unit and check it.
- *
- * @returns {{ ok: true, value: number|string, unit: string|null }
- *          | { ok: false, error: string }}
- */
-export function normalizeMetricValue(metricId, enteredValue, enteredUnit) {
-  const metric = getMetric(metricId);
-  if (!metric) return { ok: false, error: "UNKNOWN_METRIC" };
+export { normalizeMetricValue, parseClockTime, isClockTime } from "./normalize";
 
-  if (metric.type === "choice") {
-    const valid = metric.options.some((option) => option.value === enteredValue);
-    return valid ? { ok: true, value: enteredValue, unit: null } : { ok: false, error: "INVALID_OPTION" };
-  }
-
-  const number = Number(enteredValue);
-  if (enteredValue === "" || enteredValue === null || !Number.isFinite(number)) {
-    return { ok: false, error: "NOT_A_NUMBER" };
-  }
-
-  const type = UNIT_TYPES[metric.type];
-  let value = number;
-  if (type.canonicalUnit && metric.type !== "count") {
-    const unit = enteredUnit || metric.inputUnits[0];
-    if (!metric.inputUnits.includes(unit)) return { ok: false, error: "INVALID_UNIT" };
-    value = number * type.units[unit];
-  }
-  if (metric.type === "count" && !Number.isInteger(value)) {
-    return { ok: false, error: "NOT_A_WHOLE_NUMBER" };
-  }
-  // Round off floating-point noise from the conversion (e.g. 78 in → 198.12 cm).
-  value = Math.round(value * 1e6) / 1e6;
-
-  if (value < metric.min || value > metric.max) return { ok: false, error: "OUT_OF_RANGE" };
-  return { ok: true, value, unit: type.canonicalUnit };
-}
+export {
+  toSportId,
+  answerUnit,
+  toFormAnswers,
+  applyMetricAnswers,
+  describeMetricError,
+  formatSavedMetric,
+} from "./survey";

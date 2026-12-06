@@ -4,6 +4,7 @@ export default {
   label: "Baseball",
   status: "enabled",
   metrics: [
+    "dominant_hand",
     "sprint_60yd",
     "home_to_first",
     "throwing_velocity",

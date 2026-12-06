@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { View, StyleSheet, Modal, SafeAreaView } from "react-native";
+import { View, StyleSheet, Modal, SafeAreaView, ScrollView } from "react-native";
 import { useSelector, useDispatch } from "react-redux";
 import {
   Button,
@@ -15,11 +15,21 @@ import DateTimePicker, {
 import Slider from "@react-native-community/slider";
 
 import { AppColor, AppStyle } from "../../constants/themes";
-import { Gender, Sports, Height } from "../../utils/metrics";
+import { Gender, Height } from "../../utils/metrics";
+import {
+  listSports,
+  toSportId,
+  getSurveyMetricIds,
+  toFormAnswers,
+  applyMetricAnswers,
+} from "../../constants/athleticProfile";
 import { horizontalScale, verticalScale } from "../../utils/scale";
 import { userMetricsDataModalVisible } from "../../actions/appActions";
 import { startUpdateUserData } from "../../actions/userActions";
 import MyDropdown from "../UI/dropdown";
+import SportMetricsFields from "./SportMetricsFields";
+
+const SPORT_OPTIONS = listSports().map((sport) => ({ label: sport.label, value: sport.id }));
 
 const DataCollectModal = (props) => {
   const dispatch = useDispatch();
@@ -50,7 +60,21 @@ const DataCollectModal = (props) => {
   const [dob, setDob] = useState(new Date());
   const [height, setHeight] = useState(0);
   const [weight, setWeight] = useState(0);
+  // Sport ID (see src/constants/athleticProfile/sports). Choosing one adds its metrics below.
   const [sports, setSports] = useState("");
+  // Athletic-profile answers: { [metricId]: { value: string, unit?: string } }.
+  const [metricAnswers, setMetricAnswers] = useState({});
+  const [metricErrors, setMetricErrors] = useState({});
+
+  const handleMetricChange = (metricId, answer) => {
+    setMetricAnswers((prev) => ({ ...prev, [metricId]: answer }));
+    setMetricErrors((prev) => {
+      if (!prev[metricId]) return prev;
+      const next = { ...prev };
+      delete next[metricId];
+      return next;
+    });
+  };
 
   const onChange = (event, selectedDate) => {
     const currentDate = selectedDate;
@@ -78,7 +102,28 @@ const DataCollectModal = (props) => {
     return `${kilograms} kg`;
   };
 
-  const handleSubmit = () => {
+  // Saves the form. Only the selected sport's metrics are read from the form; answers saved
+  // earlier for other metrics are kept, so the athlete can come back and fill in the rest.
+  // With `includeMetrics: false` (Skip at signup) the saved metrics are left untouched.
+  const handleSubmit = ({ includeMetrics = true } = {}) => {
+    const savedMetrics = currentUserMetricsData.athleticMetrics || {};
+    let athleticMetrics = savedMetrics;
+
+    if (includeMetrics) {
+      const result = applyMetricAnswers(
+        savedMetrics,
+        metricAnswers,
+        getSurveyMetricIds(sports ? [sports] : []),
+        new Date().toISOString()
+      );
+      if (!result.ok) {
+        // Keep the modal open so the athlete can fix the highlighted answers.
+        setMetricErrors(result.errors);
+        return;
+      }
+      athleticMetrics = result.athleticMetrics;
+    }
+
     dispatch(
       startUpdateUserData({
         gender,
@@ -86,6 +131,7 @@ const DataCollectModal = (props) => {
         height,
         weight,
         sports,
+        athleticMetrics,
       })
     );
     dispatch(userMetricsDataModalVisible(false, false));
@@ -104,6 +150,10 @@ const DataCollectModal = (props) => {
 
   // runs this function everytime the modal is opened
   useEffect(() => {
+    if (visible) {
+      setMetricErrors({});
+      setMetricAnswers(isFromSignupScreen ? {} : toFormAnswers(currentUserMetricsData.athleticMetrics));
+    }
     if (
       visible &&
       currentUserMetricsData.gender != "No Data" &&
@@ -113,7 +163,7 @@ const DataCollectModal = (props) => {
       setDob(new Date(dobDate));
       setHeight(currentUserMetricsData.height);
       setWeight(currentUserMetricsData.weight);
-      setSports(currentUserMetricsData.sports);
+      setSports(toSportId(currentUserMetricsData.sports) || "");
     }
   }, [visible]);
 
@@ -129,6 +179,7 @@ const DataCollectModal = (props) => {
       >
         <View style={styles.modalBackground}>
           <View style={styles.modalContent}>
+            <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 20, fontWeight: "bold" }}>
               Please enter your details.
             </Text>
@@ -153,12 +204,9 @@ const DataCollectModal = (props) => {
               />
 
               <MyDropdown
-                data={Object.entries(Sports).map(([key, value]) => ({
-                  label: key,
-                  value: value,
-                }))}
+                data={SPORT_OPTIONS}
                 value={sports}
-                placeholder={"Sports"}
+                placeholder={"Sport"}
                 onChange={(item) => {
                   setSports(item.value);
                 }}
@@ -213,18 +261,30 @@ const DataCollectModal = (props) => {
               />
             </View>
 
+            <SportMetricsFields
+              sportId={sports}
+              answers={metricAnswers}
+              errors={metricErrors}
+              onChange={handleMetricChange}
+            />
+
+            {Object.keys(metricErrors).length > 0 && (
+              <HelperText type="error" visible style={{ textAlign: "center" }}>
+                Some answers need fixing before you can save.
+              </HelperText>
+            )}
+
             <View style={styles.btnContainer}>
               <Button
                 mode="outlined"
                 onPress={() => {
-                  setGender("")
-                  setDob(new Date())
-                  setHeight(0)
-                  setWeight(0)
-                  setSports("")
-                  handleSubmit(); // Stores null values to db ... otherwise user uid doc doesn't show 
-
-                  dispatch(userMetricsDataModalVisible(false, false))
+                  if (isFromSignupScreen) {
+                    // Skip still writes the profile fields: otherwise the new user's doc
+                    // lacks them.
+                    handleSubmit({ includeMetrics: false });
+                  }
+                  // Cancel discards the edits.
+                  dispatch(userMetricsDataModalVisible(false, false));
                 }}
                 style={styles.button}
               >
@@ -245,6 +305,7 @@ const DataCollectModal = (props) => {
                 Save
               </Button>
             </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -269,6 +330,7 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 10,
     width: "80%",
+    maxHeight: "90%",
     alignSelf: "center",
     elevation: 5,
   },

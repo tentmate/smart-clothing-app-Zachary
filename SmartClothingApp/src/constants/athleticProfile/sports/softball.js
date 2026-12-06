@@ -4,6 +4,7 @@ export default {
   label: "Softball",
   status: "enabled",
   metrics: [
+    "dominant_hand",
     "home_to_first",
     "throwing_velocity",
     "pitch_velocity",

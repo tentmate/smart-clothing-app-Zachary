@@ -4,6 +4,7 @@ export default {
   label: "Badminton",
   status: "enabled",
   metrics: [
+    "dominant_hand",
     "sprint_10m",
     "t_test",
     "standing_vertical_jump",
